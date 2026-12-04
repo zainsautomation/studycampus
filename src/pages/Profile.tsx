@@ -59,7 +59,7 @@ export default function Profile() {
         supabase.from('posts').select('id', { count: 'exact', head: true }).eq('user_id', user!.id),
         supabase.from('requests').select('id', { count: 'exact', head: true }).eq('user_id', user!.id),
         supabase.rpc('get_my_email'),
-        supabase.from('student_verification_requests').select('status').eq('user_id', user!.id).eq('status', 'approved').limit(1),
+        supabase.from('student_verification_requests').select('status').eq('user_id', user!.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
       ]);
 
       const pd = profileRes.data;
@@ -75,7 +75,7 @@ export default function Profile() {
         cover_url: pd.cover_url || null,
         email: (emailRes.data as string | null) ?? null,
         created_at: pd.created_at,
-        is_verified: (verificationRes.data?.length ?? 0) > 0,
+        is_verified: verificationRes.data?.status === 'approved',
         is_public: (pd as any).is_public !== false,
         show_on_leaderboard: (pd as any).show_on_leaderboard !== false,
         social_links: socialLinks || {},

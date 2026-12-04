@@ -9,8 +9,9 @@ import { AchievementGrid } from "@/components/gamification/AchievementGrid";
 import { useUserPoints } from "@/hooks/useUserPoints";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Loader2, Lock, ArrowLeft, Calendar } from "lucide-react";
+import { Loader2, Lock, ArrowLeft, Calendar, BadgeCheck } from "lucide-react";
 import { format } from "date-fns";
+import { Badge } from "@/components/ui/badge";
 
 interface ProfileData {
   id: string;
@@ -20,6 +21,7 @@ interface ProfileData {
   avatar_url: string | null;
   cover_url: string | null;
   is_public: boolean;
+  is_verified?: boolean;
   created_at: string;
   social_links?: {
     github?: string;
@@ -80,6 +82,7 @@ export default function PublicProfile() {
             avatar_url: profileData.avatar_url,
             cover_url: null,
             is_public: false,
+            is_verified: profileData.is_verified,
             created_at: profileData.created_at,
           });
           setIsLoading(false);
@@ -94,6 +97,7 @@ export default function PublicProfile() {
           avatar_url: profileData.avatar_url,
           cover_url: profileData.cover_url,
           is_public: profileData.is_public ?? true,
+          is_verified: profileData.is_verified,
           created_at: profileData.created_at,
           social_links: profileData.social_links,
         });
@@ -181,7 +185,14 @@ export default function PublicProfile() {
                   )}
                 </div>
                 
-                <h1 className="text-xl font-bold">{profile.full_name || 'User'}</h1>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <h1 className="text-xl font-bold">{profile.full_name || 'User'}</h1>
+                  {profile.is_verified && (
+                    <Badge variant="outline" className="gap-1 border-primary/30 text-primary">
+                      <BadgeCheck className="h-3.5 w-3.5" />Verified
+                    </Badge>
+                  )}
+                </div>
                 {profile.username && (
                   <p className="text-sm text-muted-foreground">@{profile.username}</p>
                 )}
@@ -247,7 +258,14 @@ export default function PublicProfile() {
               </div>
 
               <div className="flex-1 pb-2">
-                <h1 className="text-2xl font-bold">{profile.full_name || 'Anonymous'}</h1>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-2xl font-bold">{profile.full_name || 'Anonymous'}</h1>
+                  {profile.is_verified && (
+                    <Badge variant="outline" className="gap-1 border-primary/30 text-primary">
+                      <BadgeCheck className="h-3.5 w-3.5" />Verified
+                    </Badge>
+                  )}
+                </div>
                 {profile.username && (
                   <p className="text-muted-foreground">@{profile.username}</p>
                 )}

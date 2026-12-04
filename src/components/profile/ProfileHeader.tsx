@@ -1,8 +1,9 @@
 import { useState, useRef } from "react";
 import { motion } from "framer-motion";
-import { Camera, Share2, Loader2, Eye, Trash2, ImageIcon } from "lucide-react";
+import { Camera, Share2, Loader2, Eye, Trash2, ImageIcon, BadgeCheck } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { LevelBadge } from "@/components/gamification/LevelBadge";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
@@ -26,6 +27,7 @@ interface ProfileHeaderProps {
     cover_url: string | null;
     email?: string | null;
     created_at: string;
+    is_verified?: boolean;
   };
   level: number;
   onEditClick: () => void;
@@ -398,6 +400,12 @@ export function ProfileHeader({
                 {profile.full_name || "Anonymous User"}
               </h1>
               <LevelBadge level={level} size="sm" />
+                  {profile.is_verified && (
+                    <Badge variant="outline" className="gap-1 border-primary/30 text-primary">
+                      <BadgeCheck className="h-3.5 w-3.5" />
+                      Verified
+                    </Badge>
+                  )}
             </div>
             {profile.username && (
               <p className="text-muted-foreground text-sm">@{profile.username}</p>

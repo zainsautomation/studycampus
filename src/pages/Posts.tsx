@@ -7,11 +7,12 @@ import { PostForm } from "@/components/posts/PostForm";
 import { PostsDisabledBanner } from "@/components/posts/PostsDisabledBanner";
 import { CategoryFilter, PostCategory } from "@/components/posts/CategoryFilter";
 import { CardSkeleton } from "@/components/ui/shimmer-skeleton";
-import { MessageSquare, Sparkles, Loader2 } from "lucide-react";
+import { MessageSquare, Sparkles, Loader2, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useAppSettings } from "@/hooks/useAppSettings";
 import { useGoogleDriveContext } from "@/contexts/GoogleDriveContext";
+import { canParticipateInPosts } from "@/lib/post-access";
 import { motion } from "framer-motion";
 import {
   AlertDialog,
@@ -127,6 +128,26 @@ export default function Posts() {
     },
     enabled: !!user?.id && postsEnabled,
   });
+
+  const { data: isVerifiedStudent = false } = useQuery({
+    queryKey: ['student-verification-status', user?.id],
+    queryFn: async () => {
+      if (!user?.id) return false;
+      const { data, error } = await supabase
+        .from('student_verification_requests')
+        .select('status')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data?.status === 'approved';
+    },
+    enabled: !!user?.id && !isAdmin,
+  });
+
+  const canParticipate = canParticipateInPosts(isAdmin, isVerifiedStudent);
 
   const createPost = useMutation({
     mutationFn: async ({ content, isAnonymous, category, imageUrl }: { content: string; isAnonymous: boolean; category?: string; imageUrl?: string }) => {
@@ -257,7 +278,17 @@ export default function Posts() {
           </div>
         </motion.div>
 
-        {postCreationEnabled && (
+        {user && !canParticipate && (
+          <div role="status" className="flex items-start gap-3 rounded-md border bg-muted/40 p-4">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+            <div className="space-y-1">
+              <p className="font-medium">Posts are view-only for your account</p>
+              <p className="text-sm text-muted-foreground">Complete student verification to publish, like, or comment. Contact on WhatsApp for verification.</p>
+            </div>
+          </div>
+        )}
+
+        {postCreationEnabled && canParticipate && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
             <PostForm
               onSubmit={(content, isAnonymous, category, imageUrl) => createPost.mutate({ content, isAnonymous, category, imageUrl })}
@@ -292,6 +323,7 @@ export default function Posts() {
                 hasLiked={userLikes?.includes(post.id) ?? false}
                 currentUserId={user?.id}
                 isAdmin={isAdmin}
+                canParticipate={canParticipate}
                 onLike={() => likePost.mutate(post.id)}
                 onPin={() => pinPost.mutate(post.id)}
                 onDelete={() => handleDeleteClick(post.id, post.image_url)}

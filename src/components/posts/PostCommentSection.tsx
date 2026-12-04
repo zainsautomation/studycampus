@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from "framer-motion";
 interface PostCommentSectionProps {
   postId: string;
   commentCount?: number;
+  canParticipate: boolean;
 }
 
 interface CommentWithProfile {
@@ -33,7 +34,7 @@ interface CommentWithProfile {
   } | null;
 }
 
-export function PostCommentSection({ postId, commentCount = 0 }: PostCommentSectionProps) {
+export function PostCommentSection({ postId, commentCount = 0, canParticipate }: PostCommentSectionProps) {
   const { user, isAdmin } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -171,6 +172,7 @@ export function PostCommentSection({ postId, commentCount = 0 }: PostCommentSect
                               comment={comment}
                               currentUserId={user?.id}
                               isAdmin={isAdmin}
+                              readOnly={!canParticipate}
                               onEdit={(content) => updateComment.mutate({ id: comment.id, content })}
                               onDelete={() => deleteComment.mutate(comment.id)}
                               onReply={() => setReplyingTo(comment.id)}
@@ -186,6 +188,7 @@ export function PostCommentSection({ postId, commentCount = 0 }: PostCommentSect
                                     comment={reply}
                                     currentUserId={user?.id}
                                     isAdmin={isAdmin}
+                                    readOnly={!canParticipate}
                                     onEdit={(content) => updateComment.mutate({ id: reply.id, content })}
                                     onDelete={() => deleteComment.mutate(reply.id)}
                                     isReply={true}
@@ -196,7 +199,7 @@ export function PostCommentSection({ postId, commentCount = 0 }: PostCommentSect
                             )}
 
                             {/* Reply form */}
-                            {replyingTo === comment.id && user && (
+                            {replyingTo === comment.id && user && canParticipate && (
                               <div className="ml-10 pl-3 border-l-2 border-primary/30">
                                 <CommentForm
                                   onSubmit={(content) => createComment.mutate({ content, parentId: comment.id })}
@@ -211,11 +214,11 @@ export function PostCommentSection({ postId, commentCount = 0 }: PostCommentSect
                       </div>
                     ) : (
                       <p className="text-sm text-muted-foreground text-center py-3">
-                        No comments yet. Be the first to comment!
+                        No comments yet.
                       </p>
                     )}
                     
-                    {user && (
+                    {user && canParticipate && (
                       showForm ? (
                         <div className="pt-2">
                           <CommentForm

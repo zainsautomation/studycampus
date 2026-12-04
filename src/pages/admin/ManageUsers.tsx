@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, Copy, Trash2, Users, Ticket, CheckCircle, XCircle, Eye, EyeOff, Search, Calendar, Pencil } from 'lucide-react';
+import { Plus, Copy, Trash2, Users, Ticket, CheckCircle, XCircle, Eye, EyeOff, Search, Calendar, Pencil, ShieldCheck, RefreshCw, BadgeCheck } from 'lucide-react';
 import { AdminPageHeader } from '@/components/admin/AdminLayout';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,8 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { ShimmerSkeleton } from '@/components/ui/shimmer-skeleton';
 import { supabase } from '@/integrations/supabase/client';
@@ -20,6 +21,7 @@ import { useAuth } from '@/hooks/useAuth';
 
 interface InviteCode { id: string; code: string; description: string | null; max_uses: number | null; current_uses: number | null; is_active: boolean | null; expires_at: string | null; created_at: string; }
 interface UserWithRole { id: string; user_id: string; role: string; created_at: string; full_name: string | null; email: string | null; }
+interface VerificationRequest { id: string; user_id: string; submitted_name: string; roll_number: string; status: 'pending' | 'approved' | 'rejected'; review_note: string | null; created_at: string; reviewed_at: string | null; email: string | null; }
 
 function generateCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -82,6 +84,7 @@ export default function ManageUsers() {
   const { toast } = useToast();
   const [inviteCodes, setInviteCodes] = useState<InviteCode[]>([]);
   const [students, setStudents] = useState<UserWithRole[]>([]);
+  const [verificationRequests, setVerificationRequests] = useState<VerificationRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingCodeId, setEditingCodeId] = useState<string | null>(null);
@@ -89,13 +92,31 @@ export default function ManageUsers() {
   const [showCode, setShowCode] = useState<Record<string, boolean>>({});
   const [codeSearch, setCodeSearch] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
+  const [verificationSearch, setVerificationSearch] = useState('');
+  const [reviewTarget, setReviewTarget] = useState<VerificationRequest | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
+  const [isReviewingRequest, setIsReviewingRequest] = useState(false);
 
   const fetchData = useCallback(async () => {
-    const [codesRes, rolesRes] = await Promise.all([
+    const [codesRes, rolesRes, verificationRes] = await Promise.all([
       supabase.from('invite_codes').select('*').order('created_at', { ascending: false }),
       supabase.from('user_roles').select('*').eq('role', 'student').order('created_at', { ascending: false }),
+      supabase.from('student_verification_requests').select('id, user_id, submitted_name, roll_number, status, review_note, created_at, reviewed_at').order('created_at', { ascending: false }),
     ]);
     setInviteCodes(codesRes.data || []);
+
+    const verificationUserIds = [...new Set((verificationRes.data || []).map(request => request.user_id))];
+    const verificationEmailsRes = verificationUserIds.length > 0
+      ? await supabase.rpc('get_user_emails_admin', { _user_ids: verificationUserIds })
+      : { data: null };
+    const verificationEmails = new Map(
+      ((verificationEmailsRes.data as Array<{ id: string; email: string | null }> | null) || []).map(entry => [entry.id, entry.email])
+    );
+    setVerificationRequests((verificationRes.data || []).map(request => ({
+      ...request,
+      status: request.status as VerificationRequest['status'],
+      email: verificationEmails.get(request.user_id) || null,
+    })));
 
     if (rolesRes.data && rolesRes.data.length > 0) {
       const userIds = rolesRes.data.map(r => r.user_id);
@@ -150,6 +171,60 @@ export default function ManageUsers() {
     const q = studentSearch.toLowerCase();
     return students.filter(s => s.full_name?.toLowerCase().includes(q) || s.email?.toLowerCase().includes(q));
   }, [students, studentSearch]);
+
+  const pendingVerificationCount = useMemo(
+    () => verificationRequests.filter(request => request.status === 'pending').length,
+    [verificationRequests]
+  );
+
+  const filteredVerificationRequests = useMemo(() => {
+    const query = verificationSearch.trim().toLowerCase();
+    const filtered = query
+      ? verificationRequests.filter(request =>
+          request.submitted_name.toLowerCase().includes(query) ||
+          request.roll_number.toLowerCase().includes(query) ||
+          request.email?.toLowerCase().includes(query)
+        )
+      : verificationRequests;
+    return [...filtered].sort((a, b) => {
+      if (a.status === 'pending' && b.status !== 'pending') return -1;
+      if (a.status !== 'pending' && b.status === 'pending') return 1;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+  }, [verificationRequests, verificationSearch]);
+
+  const updateVerificationRequest = async (request: VerificationRequest, status: 'approved' | 'rejected') => {
+    if (!user?.id) return;
+    setIsReviewingRequest(true);
+    try {
+      const { data, error } = await supabase
+        .from('student_verification_requests')
+        .update({
+          status,
+          review_note: status === 'rejected' ? reviewNote.trim() || null : null,
+          reviewed_by: user.id,
+          reviewed_at: new Date().toISOString(),
+        })
+        .eq('id', request.id)
+        .eq('status', 'pending')
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        toast({ title: 'Request already reviewed', description: 'The list has been refreshed.' });
+      } else {
+        toast({ title: status === 'approved' ? 'Student verified' : 'Request rejected' });
+      }
+      setReviewTarget(null);
+      setReviewNote('');
+      await fetchData();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Please try again.';
+      toast({ title: 'Could not update request', description: message, variant: 'destructive' });
+    } finally {
+      setIsReviewingRequest(false);
+    }
+  };
 
   const handleSubmitCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,9 +337,10 @@ export default function ManageUsers() {
         {/* Tabs */}
         <motion.div variants={itemVariants}>
           <Tabs defaultValue="codes" className="space-y-5">
-            <TabsList className="grid w-full max-w-sm mx-auto grid-cols-2">
+            <TabsList className="grid w-full max-w-2xl mx-auto grid-cols-3">
               <TabsTrigger value="codes" className="gap-2"><Ticket className="w-4 h-4" />Invite Codes</TabsTrigger>
               <TabsTrigger value="students" className="gap-2"><Users className="w-4 h-4" />Students</TabsTrigger>
+              <TabsTrigger value="verification" className="gap-2"><ShieldCheck className="w-4 h-4" /><span>Verification</span>{pendingVerificationCount > 0 && <Badge variant="secondary" className="ml-1 px-1.5">{pendingVerificationCount}</Badge>}</TabsTrigger>
             </TabsList>
 
             {/* === INVITE CODES TAB === */}
@@ -471,9 +547,91 @@ export default function ManageUsers() {
                 )}
               </div>
             </TabsContent>
+
+            <TabsContent value="verification" className="space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="font-semibold">Student verification requests</h3>
+                  <p className="text-sm text-muted-foreground">
+                    {pendingVerificationCount} pending {pendingVerificationCount === 1 ? 'request' : 'requests'} · roll numbers are visible only to admins
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void fetchData()} className="gap-2">
+                  <RefreshCw className="h-4 w-4" />Refresh
+                </Button>
+              </div>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input placeholder="Search name, roll number, or email..." value={verificationSearch} onChange={event => setVerificationSearch(event.target.value)} className="pl-9" />
+              </div>
+              <div className="space-y-3">
+                {filteredVerificationRequests.map(request => (
+                  <Card key={request.id} variant="default" className="p-4">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                          {request.status === 'approved' ? <BadgeCheck className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}
+                        </div>
+                        <div className="min-w-0 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium">{request.submitted_name}</p>
+                            <Badge variant={request.status === 'rejected' ? 'destructive' : request.status === 'approved' ? 'default' : 'secondary'}>
+                              {request.status === 'pending' ? 'Pending' : request.status === 'approved' ? 'Verified' : 'Rejected'}
+                            </Badge>
+                          </div>
+                          <p className="break-all text-sm text-muted-foreground">{request.email || 'Email unavailable'}</p>
+                          <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                            <span><span className="text-muted-foreground">Roll number </span><span className="font-mono font-medium">{request.roll_number}</span></span>
+                            <span className="text-muted-foreground">Submitted {format(new Date(request.created_at), 'MMM dd, yyyy · h:mm a')}</span>
+                          </div>
+                          {request.review_note && <p className="text-sm text-muted-foreground">Review note: {request.review_note}</p>}
+                        </div>
+                      </div>
+                      {request.status === 'pending' && (
+                        <div className="flex shrink-0 gap-2 sm:justify-end">
+                          <Button size="sm" onClick={() => void updateVerificationRequest(request, 'approved')} disabled={isReviewingRequest} className="gap-1.5">
+                            <CheckCircle className="h-4 w-4" />Approve
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => { setReviewTarget(request); setReviewNote(''); }} disabled={isReviewingRequest} className="gap-1.5">
+                            <XCircle className="h-4 w-4" />Reject
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </Card>
+                ))}
+                {filteredVerificationRequests.length === 0 && (
+                  <div className="py-16 text-center">
+                    <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
+                      <ShieldCheck className="h-8 w-8 text-muted-foreground" />
+                    </div>
+                    <p className="font-medium">{verificationSearch ? 'No matching requests' : 'No verification requests yet'}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{verificationSearch ? 'Try another name, roll number, or email.' : 'Submitted student requests will appear here.'}</p>
+                  </div>
+                )}
+              </div>
+            </TabsContent>
           </Tabs>
         </motion.div>
       </motion.div>
+      <Dialog open={!!reviewTarget} onOpenChange={open => { if (!open && !isReviewingRequest) { setReviewTarget(null); setReviewNote(''); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reject verification request</DialogTitle>
+            <DialogDescription>{reviewTarget ? `Add an optional note for ${reviewTarget.submitted_name}. They can correct their details and submit again.` : 'Add an optional note for the student.'}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={event => { event.preventDefault(); if (reviewTarget) void updateVerificationRequest(reviewTarget, 'rejected'); }} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="verification-review-note">Review note</Label>
+              <Textarea id="verification-review-note" maxLength={500} value={reviewNote} onChange={event => setReviewNote(event.target.value)} placeholder="Optional reason or correction needed" />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReviewTarget(null)} disabled={isReviewingRequest}>Cancel</Button>
+              <Button type="submit" variant="destructive" disabled={isReviewingRequest}>{isReviewingRequest ? 'Saving…' : 'Reject request'}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

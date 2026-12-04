@@ -36,6 +36,7 @@ interface CommentCardProps {
   };
   currentUserId: string | undefined;
   isAdmin: boolean;
+  readOnly?: boolean;
   onEdit: (content: string) => void;
   onDelete: () => void;
   onReply?: () => void;
@@ -47,6 +48,7 @@ export function CommentCard({
   comment,
   currentUserId,
   isAdmin,
+  readOnly = false,
   onEdit,
   onDelete,
   onReply,
@@ -57,7 +59,7 @@ export function CommentCard({
   const [editContent, setEditContent] = useState(comment.content);
   const queryClient = useQueryClient();
 
-  const canModify = currentUserId === comment.user_id || isAdmin;
+  const canModify = !readOnly && (currentUserId === comment.user_id || isAdmin);
   const displayName = comment.profile?.full_name || comment.profile?.username || "Anonymous";
   const initials = displayName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
   const profileIsPublic = comment.profile?.is_public !== false;
@@ -152,7 +154,7 @@ export function CommentCard({
         {renderAvatar()}
 
         <div className="flex-1 min-w-0">
-          {isEditing ? (
+          {isEditing && !readOnly ? (
             <div className="space-y-2">
               <Textarea
                 value={editContent}
@@ -189,7 +191,7 @@ export function CommentCard({
               </div>
 
               <div className="flex items-center gap-1 mt-1 px-1">
-                <Button
+                {!readOnly && <Button
                   variant="ghost"
                   size="sm"
                   className={cn("h-7 px-2 gap-1 text-xs", hasLiked && "text-red-500")}
@@ -198,16 +200,16 @@ export function CommentCard({
                 >
                   <Heart className={cn("h-3.5 w-3.5", hasLiked && "fill-current")} />
                   {likesCount > 0 && <span>{likesCount}</span>}
-                </Button>
+                </Button>}
 
-                {showReplyButton && onReply && (
+                {!readOnly && showReplyButton && onReply && (
                   <Button variant="ghost" size="sm" className="h-7 px-2 gap-1 text-xs" onClick={onReply}>
                     <Reply className="h-3.5 w-3.5" />
                     Reply
                   </Button>
                 )}
 
-                <DropdownMenu>
+                {(!readOnly && canModify) || currentUserId !== comment.user_id ? <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="sm" className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity ml-auto">
                       <MoreHorizontal className="h-3.5 w-3.5" />
@@ -242,7 +244,7 @@ export function CommentCard({
                       </>
                     )}
                   </DropdownMenuContent>
-                </DropdownMenu>
+                </DropdownMenu> : null}
               </div>
             </>
           )}

@@ -39,6 +39,7 @@ interface PostCardProps {
   hasLiked: boolean;
   currentUserId: string | undefined;
   isAdmin: boolean;
+  canParticipate: boolean;
   onLike: () => void;
   onPin?: () => void;
   onDelete: () => void;
@@ -77,11 +78,12 @@ function getDisplayImageUrl(url: string | null | undefined): string | null {
   return url;
 }
 
-export function PostCard({ post, hasLiked, currentUserId, isAdmin, onLike, onPin, onDelete }: PostCardProps) {
+export function PostCard({ post, hasLiked, currentUserId, isAdmin, canParticipate, onLike, onPin, onDelete }: PostCardProps) {
   const navigate = useNavigate();
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const canDelete = isAdmin || currentUserId === post.user_id;
+  const canDelete = isAdmin || (canParticipate && currentUserId === post.user_id);
+  const canReport = currentUserId !== post.user_id;
   const isAnonymous = post.is_anonymous;
 
   // Transform Google Drive URLs to thumbnail format for display
@@ -164,7 +166,7 @@ export function PostCard({ post, hasLiked, currentUserId, isAdmin, onLike, onPin
                 </div>
               </div>
             </div>
-            <DropdownMenu>
+            {(canDelete || (isAdmin && onPin) || canReport) && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <motion.button
                   whileTap={{ scale: 0.9 }}
@@ -186,7 +188,7 @@ export function PostCard({ post, hasLiked, currentUserId, isAdmin, onLike, onPin
                     Delete
                   </DropdownMenuItem>
                 )}
-                {currentUserId !== post.user_id && (
+                {canReport && (
                   <>
                     {canDelete && <DropdownMenuSeparator />}
                     <DropdownMenuItem asChild>
@@ -202,7 +204,7 @@ export function PostCard({ post, hasLiked, currentUserId, isAdmin, onLike, onPin
                   </>
                 )}
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu>}
           </div>
 
           {/* Content */}
@@ -243,7 +245,7 @@ export function PostCard({ post, hasLiked, currentUserId, isAdmin, onLike, onPin
           )}
 
           {/* Actions */}
-          <div className="flex items-center gap-2 pt-1">
+          {canParticipate && <div className="flex items-center gap-2 pt-1">
             <motion.button
               whileTap={{ scale: 0.9 }}
               onClick={onLike}
@@ -258,10 +260,10 @@ export function PostCard({ post, hasLiked, currentUserId, isAdmin, onLike, onPin
               </motion.div>
               <span>{post.likes_count || 0}</span>
             </motion.button>
-          </div>
+          </div>}
 
           {/* Comment Section */}
-          <PostCommentSection postId={post.id} commentCount={post.comment_count} />
+          <PostCommentSection postId={post.id} commentCount={post.comment_count} canParticipate={canParticipate} />
         </CardContent>
       </Card>
     </motion.div>
