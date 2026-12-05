@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { canParticipateInPosts } from "./post-access";
+import { test } from "node:test";
+import { canParticipateInPosts } from "./post-access.ts";
 
 test("verified students can participate in Posts", () => {
   assert.equal(canParticipateInPosts(false, true), true);
